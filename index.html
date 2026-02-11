@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ระบบห้องสมุด - วอศ.สายบุรี</title>
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;600&display=swap" rel="stylesheet">
+
+<style>
+*{box-sizing:border-box;font-family:'Kanit'}
+body{
+ background:#f3f4f6;
+ display:flex;justify-content:center;align-items:center;
+ min-height:100vh;margin:0
+}
+.container{
+ background:#fff;padding:30px;border-radius:20px;
+ width:100%;max-width:1200px;
+ box-shadow:0 10px 25px rgba(0,0,0,.1)
+}
+.hidden{display:none !important;}
+h2{text-align:center;color:#059669}
+input,select{
+ width:100%;padding:10px;margin-bottom:12px;
+ border-radius:10px;border:1px solid #ccc
+}
+button{
+ padding:8px 14px;border:0;border-radius:10px;
+ font-weight:600;cursor:pointer
+}
+.btn{background:#10b981;color:#fff}
+.danger{background:#fee2e2;color:#b91c1c}
+.logout{float:right;background:#fee2e2;color:#b91c1c}
+
+table{width:100%;border-collapse:collapse;margin-top:15px}
+th,td{padding:10px;border-bottom:1px solid #eee}
+
+.book-img{
+ width:45px;cursor:pointer;border-radius:6px;
+ transition:.2s
+}
+.book-img:hover{transform:scale(1.1)}
+
+.modal{
+ position:fixed;
+ inset:0;
+ background:rgba(0,0,0,.7);
+ display:flex;
+ justify-content:center;
+ align-items:center;
+ z-index:999;
+ cursor:pointer;
+}
+.modal img{
+ max-width:90%;
+ max-height:90%;
+ border-radius:12px;
+ cursor:default;
+}
+
+.modal span{
+ position:absolute;top:20px;right:30px;
+ font-size:32px;color:#fff;cursor:pointer
+}
+</style>
+</head>
+
+<body>
+
+<!-- LOGIN -->
+<div class="container" id="loginPage">
+<h2>📚 ระบบห้องสมุด</h2>
+<select id="role">
+ <option value="user">ผู้ใช้ทั่วไป</option>
+ <option value="admin">เจ้าหน้าที่</option>
+</select>
+<input id="userId" placeholder="รหัสผู้ใช้ / admin">
+<input id="userName" placeholder="ชื่อ-นามสกุล / รหัสผ่าน">
+<button class="btn" onclick="login()">เข้าสู่ระบบ</button>
+</div>
+
+<!-- USER -->
+<div class="container hidden" id="userPage">
+<button class="logout" onclick="logout()">ออกจากระบบ</button>
+<h2>📖 รายการหนังสือ</h2>
+<table>
+<thead>
+<tr>
+<th>รูป</th><th>รหัส</th><th>ชื่อ</th><th>สาขา</th><th>สถานะ</th><th>จัดการ</th>
+</tr>
+</thead>
+<tbody id="userBooks"></tbody>
+</table>
+</div>
+
+<!-- ADMIN -->
+<div class="container hidden" id="adminPage">
+<button class="logout" onclick="logout()">ออกจากระบบ</button>
+<h2>👨‍🏫 เจ้าหน้าที่</h2>
+
+<h3>➕ เพิ่ม / แก้ไข หนังสือ</h3>
+<input id="bId" placeholder="รหัสหนังสือ">
+<input id="bName" placeholder="ชื่อหนังสือ">
+<input type="file" id="bImg" accept="image/*">
+<select id="bBranch">
+ <option>คอมพิวเตอร์ธุรกิจ</option>
+ <option>บัญชี</option>
+ <option>ช่างเชื่อมโลหะ</option>
+ <option>ช่างยนต์</option>
+</select>
+<button class="btn" id="saveBtn" onclick="saveBook()">เพิ่มหนังสือ</button>
+
+<h3>📚 จัดการหนังสือ</h3>
+<table>
+<thead>
+<tr>
+<th>รูป</th><th>รหัส</th><th>ชื่อ</th><th>สาขา</th><th>จัดการ</th>
+</tr>
+</thead>
+<tbody id="adminBooks"></tbody>
+</table>
+
+<h3>📌 อนุมัติการยืม</h3>
+<table>
+<thead>
+<tr>
+<th>หนังสือ</th><th>สาขา</th><th>ผู้ยืม</th><th>จัดการ</th>
+</tr>
+</thead>
+<tbody id="approveList"></tbody>
+</table>
+
+<h3>👥 สมาชิก</h3>
+<input id="mId" placeholder="รหัสสมาชิก">
+<input id="mName" placeholder="ชื่อ-นามสกุล">
+<button class="btn" onclick="addMember()">เพิ่มสมาชิก</button>
+
+<table>
+<thead>
+<tr><th>รหัส</th><th>ชื่อ</th></tr>
+</thead>
+<tbody id="memberList"></tbody>
+</table>
+</div>
+
+<!-- MODAL -->
+<div class="modal hidden" id="imgModal">
+  <span onclick="closeModal()">✖</span>
+  <img id="modalImg" onclick="event.stopPropagation()">
+</div>
+
+<script>
+const API = "https://script.google.com/macros/s/AKfycbzrcOI4ivhNu8inhfX_y3hr3E0mIB6ClM4QpdfrlFw56-NEothfWEAUBE5XjE5L3rm1/exec";
+const admin = {user:"admin",pass:"1234"};
+
+let users=[], books=[], currentUser=null;
+let editMode=false;
+let oldBookId=null;
+
+// ---------------- AUTO LOGIN ----------------
+document.addEventListener("DOMContentLoaded", async function(){
+
+ await loadData(); // โหลดก่อน
+
+ const saved = localStorage.getItem("libraryUser");
+
+ if(saved){
+   const data = JSON.parse(saved);
+
+   if(data.role === "admin"){
+     show("adminPage");
+   }else{
+     currentUser = data;
+     show("userPage");
+   }
+ }else{
+   show("loginPage");
+ }
+});
+
+
+// ---------------- LOAD DATA ----------------
+async function loadData(){
+ users = await fetch(`${API}?type=users`).then(r=>r.json());
+ books = await fetch(`${API}?type=books`).then(r=>r.json());
+ renderUser();
+ renderAdmin();
+ renderApprove();
+ renderMembers();
+}
+
+// ---------------- LOGIN ----------------
+async function login(){
+
+ // โหลดข้อมูลก่อนทุกครั้ง
+ users = await fetch(`${API}?type=users`).then(r=>r.json());
+
+ if(role.value==="user"){
+
+const u = users.find(x =>
+  String(x.id).trim() === userId.value.trim() &&
+  String(x.name).trim() === userName.value.trim()
+);
+
+  if(!u){
+    return Swal.fire("ผิดพลาด","ข้อมูลไม่ถูกต้อง","error");
+  }
+
+  currentUser = u;
+
+  localStorage.setItem("libraryUser", JSON.stringify({
+    id: u.id,
+    name: u.name,
+    role:"user"
+  }));
+
+  show("userPage");
+  await loadData();
+
+ }else{
+
+  if(userId.value===admin.user && userName.value===admin.pass){
+
+   localStorage.setItem("libraryUser", JSON.stringify({role:"admin"}));
+
+   show("adminPage");
+   await loadData();
+
+  }else{
+   Swal.fire("ผิดพลาด","รหัสไม่ถูกต้อง","error");
+  }
+ }
+}
+
+
+function logout(){
+ localStorage.removeItem("libraryUser");
+ show("loginPage");
+}
+
+// ---------------- PAGE SWITCH ----------------
+function show(id){
+ ["loginPage","userPage","adminPage"].forEach(x=>document.getElementById(x).classList.add("hidden"));
+ document.getElementById(id).classList.remove("hidden");
+}
+
+// ---------------- IMAGE TO BASE64 ----------------
+function toBase64(file){
+ return new Promise((resolve,reject)=>{
+  const reader = new FileReader();
+  reader.readAsDataURL(file);
+  reader.onload=()=>resolve(reader.result);
+  reader.onerror=error=>reject(error);
+ });
+}
+
+// ---------------- USER ----------------
+function renderUser(){
+ userBooks.innerHTML="";
+ books.forEach((b,i)=>{
+  let btn=b.status==="ok"?`<button onclick="borrow(${i})">ขอยืม</button>`:"-";
+  userBooks.innerHTML+=`
+  <tr>
+   <td><img src="${b.img}" class="book-img" onclick="zoom('${b.img}')"></td>
+   <td>${b.id}</td>
+   <td>${b.name}</td>
+   <td>${b.branch}</td>
+   <td>${b.status}</td>
+   <td>${btn}</td>
+  </tr>`;
+ });
+}
+
+async function borrow(i){
+ await fetch(API,{
+  method:"POST",
+  body:JSON.stringify({
+   type:"borrow",
+   id:books[i].id,
+   borrower:currentUser.name
+  })
+ });
+ await loadData();
+ Swal.fire("สำเร็จ","ส่งคำขอยืมแล้ว","success");
+}
+
+// ---------------- ADMIN ----------------
+async function saveBook(){
+
+ if(!bId.value || !bName.value)
+   return Swal.fire("แจ้งเตือน","กรอกข้อมูลให้ครบ","warning");
+
+ let imageData="";
+ if(bImg.files[0]){
+   imageData = await toBase64(bImg.files[0]);
+ }
+
+if(editMode){
+
+ const oldData = books.find(x => String(x.id) === String(oldBookId));
+
+ await fetch(API,{
+  method:"POST",
+  body:JSON.stringify({
+   type:"updateBook",
+   oldId:String(oldBookId),
+   id:String(bId.value),
+   name:bName.value,
+   branch:bBranch.value,
+   img:imageData || oldData.img
+  })
+ });
+
+ Swal.fire("สำเร็จ","แก้ไขหนังสือเรียบร้อย","success");
+
+ editMode=false;
+ oldBookId=null;
+ saveBtn.innerText="เพิ่มหนังสือ";
+}
+
+
+ bId.value="";
+ bName.value="";
+ bImg.value="";
+ await loadData();
+}
+
+function renderAdmin(){
+ adminBooks.innerHTML="";
+ books.forEach(b=>{
+  adminBooks.innerHTML+=`
+  <tr>
+   <td>
+     <img src="${b.img}" 
+          class="book-img" 
+          onclick="zoom('${b.img}')">
+   </td>
+   <td>${b.id}</td>
+   <td>${b.name}</td>
+   <td>${b.branch}</td>
+   <td>
+     <button onclick="editBook('${b.id}')">แก้ไข</button>
+   </td>
+  </tr>`;
+ });
+}
+
+
+function editBook(id){
+ const b=books.find(x=>String(x.id)===String(id));
+ bId.value=b.id;
+ bName.value=b.name;
+ bBranch.value=b.branch;
+ editMode=true;
+ oldBookId=b.id;
+ saveBtn.innerText="บันทึกการแก้ไข";
+}
+
+function renderApprove(){
+ approveList.innerHTML="";
+ books.filter(b=>b.status==="wait").forEach(b=>{
+  approveList.innerHTML+=`
+  <tr>
+   <td>${b.name}</td>
+   <td>${b.branch}</td>
+   <td>${b.borrower}</td>
+   <td><button onclick="approve('${b.id}')">อนุมัติ</button></td>
+  </tr>`;
+ });
+}
+
+async function approve(id){
+ await fetch(API,{
+  method:"POST",
+  body:JSON.stringify({type:"approve",id})
+ });
+ await loadData();
+ Swal.fire("สำเร็จ","อนุมัติเรียบร้อย","success");
+}
+
+async function addMember(){
+ await fetch(API,{
+  method:"POST",
+  body:JSON.stringify({
+   type:"addUser",
+   id:mId.value,
+   name:mName.value
+  })
+ });
+ mId.value="";
+ mName.value="";
+ await loadData();
+ Swal.fire("สำเร็จ","เพิ่มสมาชิกแล้ว","success");
+}
+
+function renderMembers(){
+ memberList.innerHTML="";
+ users.forEach(u=>{
+  memberList.innerHTML+=`<tr><td>${u.id}</td><td>${u.name}</td></tr>`;
+ });
+}
+
+// ---------------- MODAL ----------------
+function zoom(src){
+  modalImg.src = src;
+  imgModal.classList.remove("hidden");
+}
+
+function closeModal(){
+  imgModal.classList.add("hidden");
+}
+imgModal.addEventListener("click", closeModal);
+
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script
+</body>
+</html> 
